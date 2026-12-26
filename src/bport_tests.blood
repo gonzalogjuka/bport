@@ -68,6 +68,58 @@ test "text from Windows" {
     assert text_of([0xD83D, 0x61]) == "\u{FFFD}a"
 }
 
+@overflow(wrap)
+priv fn next(mut state: u64) -> u64 {
+    state = state * 6_364_136_223_846_793_005 + 1_442_695_040_888_963_407
+    state >> 33
+}
+
+test "random and cut tables never stop the program" (seed: u64) {
+    let state = seed
+    for round in 0..12 {
+        let table: Vec<u8> = []
+        let len = next(mut state) % 180
+        while table.len() < len { table.push((next(mut state) & 0xFF).to_u8()) }
+        // Half of the tables promise a few rows; the rest, any number up to 4 billion.
+        if round % 2 == 0 && len >= 4 {
+            table[0] = table[0] & 7
+            for i in 1..4 { table[i] = 0 }
+        }
+        for cut in 0..len + 1 {
+            let part = table.view_of()[0..cut]
+            for v6 in [false, true] {
+                for proto in [Proto.Tcp, Proto.Udp] {
+                    let rows = parse_table(part, proto, v6).len()
+                    let size: u64 = if proto is .Tcp { if v6 { 56 } else { 24 } } else if v6 { 28 } else { 12 }
+                    let want: u64 = if cut < 4 { 0 } else { std.num.min(u32_at(part, 0).to_u64(), (cut - 4) / size) }
+                    assert rows == want
+                }
+            }
+        }
+    }
+}
+
+/// Half of the units are surrogates, so that broken pairs come up all the time.
+test "random names never stop the program" (seed: u64) {
+    let state = seed
+    for _ in 0..100 {
+        let bytes: Vec<u8> = []
+        let len = next(mut state) % 40
+        while bytes.len() < len {
+            bytes.push((next(mut state) & 0xFF).to_u8())
+            let high = next(mut state)
+            bytes.push(if high & 256 != 0 { 0xD8 | (high & 7).to_u8() } else { (high & 0xFF).to_u8() })
+        }
+        for cut in 0..bytes.len() + 1 {
+            let units = units_of(bytes.view_of()[0..cut])
+            assert units.len() == cut / 2
+            let letters: u64 = 0
+            for _ in text_of(units).chars() { letters += 1 }
+            assert letters <= units.len()
+        }
+    }
+}
+
 test "Windows programs are recognised" {
     assert is_windows_path("C:\\Windows\\System32\\svchost.exe")
     assert is_windows_path("")

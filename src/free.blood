@@ -38,11 +38,11 @@ priv fn close_one(u: Use, yes: bool) -> bool needs { Win, std.sys.Stdio } fails 
         std.sys.Stdio.eprintln("Could not close ${u.program} (PID ${u.pid}): $why.")
         return false
     }
+    defer { let _ = Win.close(process) }
     let path = path_of(process)
     let critical: i32 = 0
     let known = Win.is_critical(process, mut critical)
     if known == 0 || critical != 0 || is_windows_path(path) {
-        let _ = Win.close(process)
         std.sys.Stdio.eprintln("${u.program} (PID ${u.pid}) is part of Windows, so it was left alone.")
         return false
     }
@@ -52,7 +52,6 @@ priv fn close_one(u: Use, yes: bool) -> bool needs { Win, std.sys.Stdio } fails 
         while (answer.is_empty() || answer.byte(answer.len() - 1) != '\n') && std.sys.Stdio.read_in(mut answer)? > 0 {}
         let text = std.text.ascii_lower_str((answer.to_str() ?? "").trim())
         if text != "y" && text != "yes" {
-            let _ = Win.close(process)
             std.sys.Stdio.write_out("Nothing was closed.\n")?
             return false
         }
@@ -63,7 +62,6 @@ priv fn close_one(u: Use, yes: bool) -> bool needs { Win, std.sys.Stdio } fails 
         if now.pid == u.pid { holds = true }
     }
     let closed = holds && Win.terminate(process, 1) != 0 && Win.wait(process, 5_000) == 0
-    let _ = Win.close(process)
     if !holds {
         std.sys.Stdio.write_out("${u.program} already let go of port ${u.port}.\n")?
         return true
