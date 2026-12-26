@@ -1,0 +1,146 @@
+/// Who is using which port.
+namespace bport
+
+@derive(Copy, Eq, Show)
+pub enum Proto {
+    Tcp
+    Udp
+}
+
+pub struct Use {
+    pub port: u16
+    pub proto: Proto
+    pub address: str
+    pub pid: u32
+    pub program: str = ""
+}
+
+const IPV4: u32 = 2
+const IPV6: u32 = 23
+const TCP_LISTENERS: u32 = 3 // TCP_TABLE_OWNER_PID_LISTENER
+const UDP_OWNERS: u32 = 1 // UDP_TABLE_OWNER_PID
+const TOO_SMALL: u32 = 122 // ERROR_INSUFFICIENT_BUFFER
+
+pub struct Failed { pub what: str, pub code: u32 }
+
+/// Where each field sits inside one row of a table.
+@derive(Copy)
+priv struct Layout { size: u64, address: u64, port: u64, pid: u64, v6: bool }
+
+priv fn layout(proto: Proto, v6: bool) -> Layout {
+    match proto {
+        .Tcp if v6 => Layout { size: 56, address: 0, port: 20, pid: 52, v6 }
+        .Tcp => Layout { size: 24, address: 4, port: 8, pid: 20, v6 }
+        .Udp if v6 => Layout { size: 28, address: 0, port: 20, pid: 24, v6 }
+        .Udp => Layout { size: 12, address: 0, port: 4, pid: 8, v6 }
+    }
+}
+
+priv fn ask(proto: Proto, mut table: [u8], mut size: u32, family: u32) -> u32 needs { Win } {
+    match proto {
+        .Tcp => Win.tcp_table(mut table, mut size, 0, family, TCP_LISTENERS, 0)
+        .Udp => Win.udp_table(mut table, mut size, 0, family, UDP_OWNERS, 0)
+    }
+}
+
+priv fn read_table(proto: Proto, v6: bool) -> Vec<u8> needs { Win } fails { Failed } {
+    let room: u64 = 32_768
+    // The table can grow between two calls, so try again with more room.
+    for _ in 0..8 {
+        let table: Vec<u8> = Vec.filled(room, 0)
+        let size = room.to_u32()
+        let code = ask(proto, mut table, mut size, if v6 { IPV6 } else { IPV4 })
+        if code == 0 { return table }
+        if code != TOO_SMALL { fail Failed { what: "reading the ports", code } }
+        room = size.to_u64() + 8_192
+    }
+    fail Failed { what: "reading the ports", code: TOO_SMALL }
+}
+
+pub fn parse_table(table: [u8], proto: Proto, v6: bool) -> Vec<Use> {
+    let l = layout(proto, v6)
+    let out: Vec<Use> = []
+    if table.len() < 4 { return out }
+    for i in 0..u32_at(table, 0).to_u64() {
+        let at = 4 + i * l.size
+        if at + l.size > table.len() { break }
+        let address = table[at + l.address..at + l.address + if v6 { 16 } else { 4 }]
+        out.push(Use {
+            port: port_at(table, at + l.port)
+            proto
+            address: show_address(address)
+            pid: u32_at(table, at + l.pid)
+        })
+    }
+    out
+}
+
+/// Says what an address means for the user instead of printing it raw.
+pub fn show_address(a: [u8]) -> str {
+    let zeros = true
+    let loopback6 = a.len() == 16 && a[15] == 1
+    for i in 0..a.len() {
+        if a[i] != 0 {
+            zeros = false
+            if i != 15 { loopback6 = false }
+        }
+    }
+    if zeros { return "all networks" }
+    if loopback6 || (a.len() == 4 && a[0] == 127) { return "this PC only" }
+    if a.len() == 4 { return "${a[0]}.${a[1]}.${a[2]}.${a[3]}" }
+    "one IPv6 address"
+}
+
+/// Names of every running process. Works for system processes without administrator rights.
+priv fn programs() -> Map<u32, str> needs { Win } {
+    let names: Map<u32, str> = Map.new()
+    let snapshot = Win.snapshot(2, 0)
+    if snapshot == std.u64.MAX { return names }
+    // PROCESSENTRY32W: 568 bytes, the process id at 8 and the file name at 44.
+    let entry: Vec<u8> = Vec.filled(568, 0)
+    entry[0] = 0x38
+    entry[1] = 0x02
+    let more = Win.first_process(snapshot, mut entry)
+    while more != 0 {
+        names.insert(u32_at(entry, 8), text_of(units_of(entry.view_of()[44..564])))
+        more = Win.next_process(snapshot, mut entry)
+    }
+    let _ = Win.close(snapshot)
+    names
+}
+
+/// Every port that accepts connections or messages, sorted, without repeats.
+pub fn in_use() -> Vec<Use> needs { Win } fails { Failed } {
+    let all: Vec<Use> = []
+    for proto in [Proto.Tcp, Proto.Udp] {
+        for v6 in [false, true] {
+            for u in move parse_table(read_table(proto, v6)?, proto, v6) {
+                all.push(move u)
+            }
+        }
+    }
+    let names = programs()
+    for u in mut all {
+        u.program = names.lookup(u.pid) ?? "unknown"
+    }
+    merge(move all)
+}
+
+/// Most programs listen twice, on IPv4 and IPv6: show that once.
+pub fn merge(move all: Vec<Use>) -> Vec<Use> {
+    all.sort_by { a, b =>
+        if a.port != b.port { return a.port.cmp(b.port) }
+        if a.proto != b.proto { return if a.proto is .Tcp { .Less } else { .Greater } }
+        if a.pid != b.pid { return a.pid.cmp(b.pid) }
+        a.address.cmp(b.address)
+    }
+    let out: Vec<Use> = []
+    for u in move all {
+        if !out.is_empty() {
+            let last = out[out.len() - 1]
+            if last.port == u.port && last.proto == u.proto && last.pid == u.pid && last.address == u.address { continue }
+        }
+        out.push(move u)
+    }
+    out
+}

@@ -1,0 +1,59 @@
+/// Arguments in, text out.
+namespace bport
+
+pub enum Command {
+    Help
+    Version
+    List(bool)
+    Show(u16)
+    Kill { port: u16, yes: bool }
+    Wrong(str)
+}
+
+pub fn parse(args: Vec<str>) -> Command {
+    let yes = false
+    let all = false
+    let words: Vec<str> = []
+    for a in args {
+        match a {
+            "-h" | "--help" | "help" => { return .Help }
+            "--version" => { return .Version }
+            "-y" | "--yes" => { yes = true }
+            "--all" => { all = true }
+            _ if a.starts_with("-") => { return .Wrong("Unknown option $a.") }
+            _ => { words.push(a.clone()) }
+        }
+    }
+    let kill = !words.is_empty() && words[0] == "kill"
+    if yes && !kill { return .Wrong("-y only goes with kill.") }
+    if all && !words.is_empty() { return .Wrong("--all goes alone.") }
+    if words.is_empty() { return .List(all) }
+    if words.len() != (if kill { 2 } else { 1 }) { return .Wrong("Give one port number.") }
+    let text = words[words.len() - 1]
+    let port = std.num.parse_u64(text) ?? 0
+    if port == 0 || port > 65_535 { return .Wrong("'$text' is not a port number (1 to 65535).") }
+    if kill { .Kill { port: port.to_u16(), yes } } else { .Show(port.to_u16()) }
+}
+
+priv fn pad(mut out: str, text: str, width: u64) {
+    out.push(text)
+    for _ in text.len()..std.num.max(width, text.len()) { out.push(" ") }
+}
+
+pub fn render(rows: Vec<Use>) -> str {
+    let out = ""
+    pad(mut out, "PORT", 7)
+    pad(mut out, "TYPE", 6)
+    pad(mut out, "PID", 8)
+    pad(mut out, "OPEN TO", 18)
+    out.push("PROGRAM\n")
+    for u in rows {
+        pad(mut out, "${u.port}", 7)
+        pad(mut out, if u.proto is .Tcp { "TCP" } else { "UDP" }, 6)
+        pad(mut out, "${u.pid}", 8)
+        pad(mut out, u.address, 18)
+        out.push(u.program)
+        out.push("\n")
+    }
+    out
+}

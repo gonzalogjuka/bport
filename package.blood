@@ -1,0 +1,17 @@
+/// `bport`: see which program is using a port on Windows, and free it.
+Package {
+    name: "bport"
+    version: "0.1.0"
+    src: "src"
+    entry: "bport.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: [
+            "GetExtendedTcpTable", "GetExtendedUdpTable",
+            "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW",
+            "OpenProcess", "TerminateProcess", "WaitForSingleObject", "QueryFullProcessImageNameW",
+            "IsProcessCritical", "CloseHandle", "GetLastError",
+        ]
+        windows: Link { libs: ["iphlpapi", "kernel32"] }
+    }
+}

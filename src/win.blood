@@ -1,0 +1,54 @@
+/// The Windows calls `bport` needs. Structures are read from plain byte buffers, so nothing here
+/// depends on how Blood lays out memory.
+namespace bport
+
+pub extern service Win {
+    fn tcp_table(@ptr mut table: [u8], mut size: u32, sorted: i32, family: u32, class: u32, reserved: u32) -> u32 = "GetExtendedTcpTable";
+    fn udp_table(@ptr mut table: [u8], mut size: u32, sorted: i32, family: u32, class: u32, reserved: u32) -> u32 = "GetExtendedUdpTable";
+    fn snapshot(flags: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot";
+    fn first_process(snapshot: u64, @ptr mut entry: [u8]) -> i32 = "Process32FirstW";
+    fn next_process(snapshot: u64, @ptr mut entry: [u8]) -> i32 = "Process32NextW";
+    fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess";
+    fn terminate(process: u64, exit_code: u32) -> i32 = "TerminateProcess";
+    fn wait(handle: u64, milliseconds: u32) -> u32 = "WaitForSingleObject";
+    fn image_name(process: u64, flags: u32, @ptr mut name: [u16], mut len: u32) -> i32 = "QueryFullProcessImageNameW";
+    fn is_critical(process: u64, mut critical: i32) -> i32 = "IsProcessCritical";
+    fn close(handle: u64) -> i32 = "CloseHandle";
+    fn last_error() -> u32 = "GetLastError";
+}
+
+pub fn u32_at(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+/// Ports are stored in network order in the low half of a 32-bit field.
+pub fn port_at(b: [u8], at: u64) -> u16 {
+    (b[at].to_u16() << 8) | b[at + 1].to_u16()
+}
+
+/// Reads UTF-16 up to the first zero. Unpaired surrogates become U+FFFD.
+pub fn text_of(units: [u16]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < units.len() && units[i] != 0 {
+        let c = units[i].to_u32()
+        i += 1
+        if c >= 0xD800 && c < 0xDC00 && i < units.len() && units[i] >= 0xDC00 && units[i] < 0xE000 {
+            out.push_char(std.text.Char(0x10000 + ((c - 0xD800) << 10) + (units[i].to_u32() - 0xDC00)))
+            i += 1
+        } else if c >= 0xD800 && c < 0xE000 {
+            out.push_char(0xFFFD)
+        } else {
+            out.push_char(std.text.Char(c))
+        }
+    }
+    out
+}
+
+pub fn units_of(b: [u8]) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(b.len() / 2)
+    for i in 0..b.len() / 2 {
+        out.push(b[2 * i].to_u16() | (b[2 * i + 1].to_u16() << 8))
+    }
+    out
+}

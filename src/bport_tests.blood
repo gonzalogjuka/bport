@@ -1,0 +1,75 @@
+namespace bport
+
+test "arguments" {
+    assert parse([]) is .List(false)
+    assert parse(["--all"]) is .List(true)
+    assert parse(["3000"]) is .Show(3000)
+    assert parse(["kill", "3000"]) is .Kill { port: 3000, yes: false }
+    assert parse(["kill", "-y", "65535"]) is .Kill { port: 65535, yes: true }
+    assert parse(["--help"]) is .Help
+}
+
+test "wrong arguments never reach kill" {
+    assert parse(["kill"]) is .Wrong(_)
+    assert parse(["kill", "0"]) is .Wrong(_)
+    assert parse(["kill", "65536"]) is .Wrong(_)
+    assert parse(["kill", "80", "81"]) is .Wrong(_)
+    assert parse(["kill", "80x"]) is .Wrong(_)
+    assert parse(["3000", "-y"]) is .Wrong(_)
+    assert parse(["--force", "kill", "80"]) is .Wrong(_)
+}
+
+test "reads a TCP row" {
+    // One row: listening, 127.0.0.1, port 3000 (0x0BB8, network order), pid 4660.
+    let t: Vec<u8> = Vec.filled(28, 0)
+    t[0] = 1
+    t[4] = 2
+    t[8] = 127
+    t[11] = 1
+    t[12] = 0x0B
+    t[13] = 0xB8
+    t[24] = 0x34
+    t[25] = 0x12
+    let rows = parse_table(t, .Tcp, false)
+    assert rows.len() == 1
+    assert rows[0].port == 3000
+    assert rows[0].pid == 4660
+    assert rows[0].address == "this PC only"
+}
+
+test "a table that promises more rows than it has is cut short" {
+    let t: Vec<u8> = Vec.filled(20, 0)
+    t[0] = 9
+    assert parse_table(t, .Tcp, false).is_empty()
+    assert parse_table(t, .Udp, false).len() == 1
+}
+
+test "addresses in plain words" {
+    let any6: Vec<u8> = Vec.filled(16, 0)
+    assert show_address(any6) == "all networks"
+    any6[15] = 1
+    assert show_address(any6) == "this PC only"
+    assert show_address([0, 0, 0, 0]) == "all networks"
+    assert show_address([192, 168, 0, 7]) == "192.168.0.7"
+}
+
+test "IPv4 and IPv6 rows of the same program are shown once" {
+    let a = Use { port: 80, proto: .Tcp, address: "all networks", pid: 9 }
+    let b = Use { port: 80, proto: .Tcp, address: "all networks", pid: 9 }
+    let c = Use { port: 22, proto: .Tcp, address: "all networks", pid: 9 }
+    let rows = merge([a, b, c])
+    assert rows.len() == 2
+    assert rows[0].port == 22
+}
+
+test "text from Windows" {
+    assert text_of([0x61, 0xF1, 0, 0x62]) == "añ"
+    assert text_of([0xD83D, 0xDE00]) == "😀"
+    assert text_of([0xD83D, 0x61]) == "\u{FFFD}a"
+}
+
+test "Windows programs are recognised" {
+    assert is_windows_path("C:\\Windows\\System32\\svchost.exe")
+    assert is_windows_path("")
+    assert !is_windows_path("C:\\Users\\me\\windows\\node.exe")
+}
