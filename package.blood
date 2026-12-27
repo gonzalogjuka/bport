@@ -1,7 +1,8 @@
 /// `bport`: see which program is using a port on Windows, and free it.
 Package {
     name: "bport"
-    version: "0.1.0"
+    version: "0.1.1"
+    toolchain: "0.0.23"
     src: "src"
     entry: "bport.main"
     caps: [.Env, .Stdio]

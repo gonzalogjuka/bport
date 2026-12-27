@@ -15,7 +15,7 @@ Exit codes: 0 done, 1 nothing uses the port or it could not be freed, 2 wrong ar
 priv fn main_with(args: Vec<str>) -> u8 needs { Win, std.sys.Stdio } fails { std.sys.IoError, Failed } {
     match parse(args) {
         .Help => { std.sys.Stdio.write_out(HELP)?; 0 }
-        .Version => { std.sys.Stdio.write_out("bport 0.1.0\n")?; 0 }
+        .Version => { std.sys.Stdio.write_out("bport 0.1.1\n")?; 0 }
         .List(udp) => {
             let rows: Vec<Use> = []
             for u in move in_use()? {

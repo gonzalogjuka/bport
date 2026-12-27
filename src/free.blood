@@ -26,7 +26,20 @@ priv fn path_of(process: u64) -> str needs { Win } {
     text_of(name)
 }
 
-priv fn close_one(u: Use, yes: bool) -> bool needs { Win, std.sys.Stdio } fails { std.sys.IoError, Failed } {
+/// One line of what the person typed. The rest stays in `typed` for the next question.
+priv fn next_line(mut typed: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    while !typed.contains("\n") {
+        let more = std.bytes.Bytes.new()
+        if std.sys.Stdio.read_in(mut more)? == 0 { break }
+        typed.push(more.to_str() ?? "")
+    }
+    let end = typed.find("\n") ?? typed.len()
+    let line = typed[0..end].clone()
+    typed = typed[std.num.min(end + 1, typed.len())..].clone()
+    line
+}
+
+priv fn close_one(u: Use, yes: bool, mut typed: str) -> bool needs { Win, std.sys.Stdio } fails { std.sys.IoError, Failed } {
     if u.pid <= 4 {
         std.sys.Stdio.eprintln("Port ${u.port} belongs to Windows itself, so it was left alone.")
         return false
@@ -48,9 +61,7 @@ priv fn close_one(u: Use, yes: bool) -> bool needs { Win, std.sys.Stdio } fails 
     }
     if !yes {
         std.sys.Stdio.write_out("Port ${u.port} is used by ${u.program} (PID ${u.pid})\n  $path\nClose it? Unsaved work in it will be lost. [y/N] ")?
-        let answer = std.bytes.Bytes.new()
-        while (answer.is_empty() || answer.byte(answer.len() - 1) != '\n') && std.sys.Stdio.read_in(mut answer)? > 0 {}
-        let text = std.text.ascii_lower_str((answer.to_str() ?? "").trim())
+        let text = std.text.ascii_lower_str(next_line(mut typed)?.trim())
         if text != "y" && text != "yes" {
             std.sys.Stdio.write_out("Nothing was closed.\n")?
             return false
@@ -81,9 +92,10 @@ pub fn free(port: u16, yes: bool) -> u8 needs { Win, std.sys.Stdio } fails { std
         return 0
     }
     let seen: Set<u32> = Set.new()
+    let typed = ""
     for u in rows {
         if seen.insert(u.pid) {
-            let _ = close_one(u, yes)?
+            let _ = close_one(u, yes, mut typed)?
         }
     }
     if on_port(port)?.is_empty() {
