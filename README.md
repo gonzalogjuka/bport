@@ -43,7 +43,7 @@ Exit codes: 0 done, 1 nothing uses the port or it could not be freed, 2 wrong ar
 
 ## Build
 
-With Blood 0.0.25 ([bloodup](https://github.com/gonzalogjuka/bloodup) installs it on Windows):
+With Blood 0.0.26 ([bloodup](https://github.com/gonzalogjuka/bloodup) installs it on Windows):
 
 ```
 blood test --engine vm
