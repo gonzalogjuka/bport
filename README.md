@@ -1,5 +1,7 @@
 # bport
 
+[![BloodPkg](https://bloodpkg.org/badge/gonzalogjuka/bport.svg)](https://bloodpkg.org/pkg/gonzalogjuka/bport/)
+
 See which program is using a port on Windows, and free it. Written in [Blood](https://github.com/anomalyco/blood).
 
 ```
