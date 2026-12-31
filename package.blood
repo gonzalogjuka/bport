@@ -2,7 +2,7 @@
 Package {
     name: "bport"
     version: "0.1.1"
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     src: "src"
     entry: "bport.main"
     caps: [.Env, .Stdio]
